@@ -1,0 +1,958 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>BARSIKOFF 2 — VK Mini App</title>
+    <!-- Подключаем VK Bridge и PeerJS (для лобби, если нужно) -->
+    <script src="https://unpkg.com/@vkontakte/vk-bridge/dist/browser.min.js"></script>
+    <!-- PeerJS для лобби, но если лобби не нужно, можно удалить, оставим для возможности -->
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+        }
+
+        body {
+            background: #0a0c10;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            font-family: 'Segoe UI', Roboto, system-ui, sans-serif;
+        }
+
+        @media (orientation: portrait) {
+            body::before {
+                content: "🔄 ПОВЕРНИТЕ ТЕЛЕФОН ГОРИЗОНТАЛЬНО 🔄";
+                position: fixed;
+                top: 0;
+                left: 0;
+                width: 100%;
+                height: 100%;
+                background: #0f172a;
+                color: #ffd700;
+                font-size: 24px;
+                font-weight: bold;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                text-align: center;
+                z-index: 9999;
+                backdrop-filter: blur(10px);
+            }
+            .app-container { display: none; }
+        }
+
+        @media (orientation: landscape) {
+            body::before { display: none; }
+            .app-container { display: flex; }
+        }
+
+        .app-container {
+            width: 100%;
+            height: 100vh;
+            display: flex;
+            background: #0f172a;
+            overflow: hidden;
+        }
+
+        /* Боковое меню */
+        .side-menu {
+            width: 60px;
+            background: linear-gradient(135deg, #1e293b, #0f172a);
+            border-right: 2px solid #ffd700;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: space-between;
+            padding: 15px 0;
+            flex-shrink: 0;
+        }
+
+        .side-menu-top, .side-menu-bottom {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .menu-item-side {
+            width: 48px;
+            height: 48px;
+            border-radius: 14px;
+            background: rgba(255,255,255,0.1);
+            border: 2px solid transparent;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: 0.2s;
+            color: #94a3b8;
+            font-size: 8px;
+            gap: 3px;
+            position: relative;
+        }
+
+        .menu-item-side.active {
+            background: linear-gradient(135deg, #ffd700, #fbbf24);
+            border-color: white;
+            color: #0f172a;
+            transform: scale(1.05);
+            box-shadow: 0 0 10px #ffd700;
+        }
+
+        .menu-icon { font-size: 20px; }
+        .menu-label { font-size: 8px; font-weight: bold; text-transform: uppercase; }
+
+        .notification-badge {
+            position: absolute;
+            top: -4px;
+            right: -4px;
+            background: #ef4444;
+            color: white;
+            font-size: 8px;
+            width: 14px;
+            height: 14px;
+            border-radius: 7px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .main-content {
+            flex: 1;
+            overflow-y: auto;
+            padding: 15px;
+            background: #e0f2fe;
+        }
+
+        .content-section { display: none; }
+        .content-section.active { display: block; }
+
+        .grid-2 {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 12px;
+        }
+
+        .card {
+            background: white;
+            border-radius: 28px;
+            padding: 16px;
+            border: 2px solid #0284c7;
+            box-shadow: 0 6px 12px rgba(0,0,0,0.1);
+        }
+
+        .full-width { grid-column: span 2; }
+
+        .top-panel {
+            background: #e0f2fe;
+            border-radius: 24px;
+            padding: 10px 15px;
+            margin-bottom: 15px;
+            border: 2px solid #0284c7;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .id-box {
+            background: white;
+            padding: 5px 12px;
+            border-radius: 30px;
+            color: #0284c7;
+            font-weight: bold;
+            font-size: 12px;
+            border: 1px solid #0284c7;
+        }
+
+        .nick-box {
+            color: #0284c7;
+            font-weight: bold;
+            font-size: 14px;
+            cursor: pointer;
+            padding: 4px 8px;
+            border-radius: 20px;
+        }
+
+        .stats-panel {
+            background: #e0f2fe;
+            border-radius: 24px;
+            padding: 12px;
+            margin-bottom: 15px;
+            border: 2px solid #0284c7;
+        }
+
+        .stats-row { display: flex; justify-content: space-between; align-items: center; }
+        .level-block { background: linear-gradient(135deg, #0284c7, #38bdf8); border-radius: 20px; padding: 8px 20px; text-align: center; }
+        .level-number { color: white; font-size: 32px; font-weight: 900; }
+        .level-text { color: white; font-size: 10px; }
+        .rating-number { color: #0284c7; font-size: 32px; font-weight: 900; }
+        .rating-text { color: #0284c7; font-size: 10px; }
+        .divider-line { height: 2px; background: linear-gradient(90deg, transparent, #0284c7, transparent); margin: 12px 0; }
+        .hours-block { display: flex; justify-content: space-between; align-items: center; }
+        .hours-label, .hours-value { color: #0284c7; font-weight: bold; }
+        .hours-value { font-size: 24px; }
+
+        .max-link {
+            display: block;
+            background: linear-gradient(135deg, #0284c7, #38bdf8);
+            color: white;
+            text-decoration: none;
+            padding: 10px;
+            border-radius: 40px;
+            margin: 8px 0;
+            text-align: center;
+            font-weight: bold;
+        }
+
+        .play-btn {
+            background: #0284c7;
+            color: white;
+            border: none;
+            padding: 12px;
+            border-radius: 40px;
+            width: 100%;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            margin-top: 10px;
+        }
+
+        .inventory-tabs {
+            display: flex;
+            gap: 8px;
+            background: #e0f2fe;
+            padding: 5px;
+            border-radius: 50px;
+            border: 2px solid #0284c7;
+            margin-bottom: 15px;
+        }
+
+        .inventory-tab {
+            flex: 1;
+            text-align: center;
+            padding: 8px;
+            border-radius: 40px;
+            cursor: pointer;
+            font-weight: bold;
+            color: #0284c7;
+        }
+
+        .inventory-tab.active { background: #0284c7; color: white; }
+
+        .inventory-content { display: none; }
+        .inventory-content.active { display: block; }
+
+        .cases-grid, .items-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 12px;
+            margin-top: 12px;
+        }
+
+        .case-card, .item-card {
+            background: #e0f2fe;
+            border-radius: 20px;
+            padding: 15px;
+            text-align: center;
+            border: 2px solid #0284c7;
+            cursor: pointer;
+            transition: 0.1s;
+        }
+
+        .case-card {
+            background: linear-gradient(135deg, #8B4513, #5D3A1A);
+            border-color: #ffd700;
+        }
+
+        .case-name, .case-price { color: #ffd700; }
+        .item-name { color: #0284c7; font-weight: bold; }
+
+        .buy-btn, .owned {
+            margin-top: 10px;
+            background: #0284c7;
+            color: white;
+            border: none;
+            padding: 8px;
+            border-radius: 30px;
+            width: 100%;
+            cursor: pointer;
+            font-weight: bold;
+        }
+
+        .owned { background: #10b981; }
+
+        .settings-group {
+            background: #e0f2fe;
+            border-radius: 24px;
+            padding: 15px;
+            margin-bottom: 15px;
+            border: 2px solid #0284c7;
+        }
+
+        .setting-item { margin-bottom: 15px; }
+        .setting-label {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 5px;
+            font-weight: bold;
+            color: #0284c7;
+        }
+
+        input[type="range"] { width: 100%; }
+        select, input[type="password"] {
+            width: 100%;
+            padding: 8px;
+            border-radius: 30px;
+            border: 2px solid #0284c7;
+            background: white;
+            color: #0284c7;
+            font-weight: bold;
+        }
+
+        .admin-panel {
+            background: #fee2e2;
+            border-radius: 24px;
+            padding: 15px;
+            margin-top: 15px;
+            border: 2px solid #ef4444;
+        }
+
+        .admin-title {
+            color: #ef4444;
+            font-weight: bold;
+            margin-bottom: 10px;
+        }
+
+        .admin-btn {
+            background: #ef4444;
+            color: white;
+            border: none;
+            padding: 10px;
+            border-radius: 40px;
+            width: 100%;
+            margin: 5px 0;
+            cursor: pointer;
+            font-weight: bold;
+        }
+
+        .friend-item {
+            display: flex;
+            align-items: center;
+            background: #e0f2fe;
+            border-radius: 20px;
+            padding: 10px;
+            margin-bottom: 8px;
+            border: 2px solid #0284c7;
+        }
+
+        .friend-avatar {
+            width: 40px;
+            height: 40px;
+            background: #0284c7;
+            border-radius: 20px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: bold;
+        }
+
+        .friend-info { flex: 1; margin-left: 10px; }
+        .friend-name { font-weight: bold; color: #0284c7; }
+        .friend-remove { color: #ef4444; font-size: 20px; cursor: pointer; padding: 5px; }
+
+        .add-friend {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 15px;
+        }
+
+        .friend-input {
+            flex: 1;
+            background: #e0f2fe;
+            border: 2px solid #0284c7;
+            padding: 8px;
+            border-radius: 30px;
+        }
+
+        .soon-card {
+            text-align: center;
+            padding: 40px;
+            background: #e0f2fe;
+            border-radius: 28px;
+            border: 2px dashed #0284c7;
+            color: #0284c7;
+        }
+
+        .modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.9);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 2000;
+        }
+
+        .modal-content {
+            background: white;
+            border-radius: 40px;
+            padding: 25px;
+            max-width: 300px;
+            width: 80%;
+            text-align: center;
+            border: 3px solid #0284c7;
+        }
+
+        .modal-input {
+            width: 100%;
+            padding: 10px;
+            margin: 15px 0;
+            border-radius: 30px;
+            border: 2px solid #0284c7;
+            text-align: center;
+        }
+
+        .modal-btn {
+            background: #0284c7;
+            color: white;
+            border: none;
+            padding: 10px;
+            border-radius: 30px;
+            width: 100%;
+            margin: 5px 0;
+            cursor: pointer;
+            font-weight: bold;
+        }
+
+        .hidden { display: none; }
+
+        @keyframes spin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+<div class="app-container">
+    <div class="side-menu">
+        <div class="side-menu-top">
+            <div class="menu-item-side active" data-section="main"><span class="menu-icon">🏠</span><span class="menu-label">Меню</span></div>
+            <div class="menu-item-side" data-section="inventory"><span class="menu-icon">🔫</span><span class="menu-label">Инв</span></div>
+            <div class="menu-item-side" data-section="settings"><span class="menu-icon">⚙️</span><span class="menu-label">Настр</span></div>
+            <div class="menu-item-side" data-section="clan"><span class="menu-icon">🛡️</span><span class="menu-label">Клан</span></div>
+            <div class="menu-item-side" data-section="friends"><span class="menu-icon">👥</span><span class="menu-label">Друзья</span></div>
+            <div class="menu-item-side" data-section="stats"><span class="menu-icon">📊</span><span class="menu-label">Стат</span></div>
+            <div class="menu-item-side" data-section="messages"><span class="menu-icon">✉️</span><span class="menu-label">Сообщ</span><span class="notification-badge" id="messageBadge">0</span></div>
+        </div>
+        <div class="side-menu-bottom">
+            <div class="menu-item-side" data-section="admin"><span class="menu-icon">👑</span><span class="menu-label">Админ</span><span class="notification-badge" id="adminNotification">0</span></div>
+        </div>
+    </div>
+
+    <div class="main-content">
+        <!-- МЕНЮ -->
+        <div id="mainSection" class="content-section active">
+            <div class="grid-2">
+                <div class="card">
+                    <div class="top-panel">
+                        <div class="id-box" id="playerId">Загрузка...</div>
+                        <div class="nick-box" id="playerNick" onclick="changeNickname()">Игрок ✏️</div>
+                    </div>
+                    <div class="stats-panel">
+                        <div class="stats-row">
+                            <div class="level-block"><div class="level-number" id="playerLevel">1</div><div class="level-text">УРОВЕНЬ</div></div>
+                            <div><div class="rating-number" id="playerRating">0</div><div class="rating-text">РЕЙТИНГ</div></div>
+                        </div>
+                        <div class="divider-line"></div>
+                        <div class="hours-block"><span class="hours-label">ЧАСОВ В ИГРЕ</span><span class="hours-value" id="playerHours">0.00</span></div>
+                    </div>
+                </div>
+                <div class="card">
+                    <div class="links-title" style="font-weight:bold; text-align:center; margin-bottom:10px;">📱 ССЫЛКИ MAX</div>
+                    <a href="https://max.ru/join/nvx7Cso98ssVyKAQQcALm0xLUbILxsj0mZpwLuun2Zo" class="max-link" target="_blank">🔗 КАНАЛ РАЗРАБОТЧИКА</a>
+                    <a href="https://max.ru/join/Q4y6avFaANr7ua7rmrJyZfH6x6PvWipbmUiJYNR49Pc" class="max-link" target="_blank">🔗 КАНАЛ ИГРЫ</a>
+                    <button class="play-btn" onclick="alert('Игра запущена!')">ИГРАТЬ</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- ИНВЕНТАРЬ -->
+        <div id="inventorySection" class="content-section">
+            <div class="card full-width">
+                <div class="top-panel"><div class="id-box">💰 <span id="inventoryCoins">5000</span></div><div class="nick-box">ИНВЕНТАРЬ</div></div>
+                <div class="inventory-tabs">
+                    <div class="inventory-tab active" data-invtab="cases">🎁 КЕЙСЫ</div>
+                    <div class="inventory-tab" data-invtab="skins">🔪 СКИНЫ</div>
+                    <div class="inventory-tab" data-invtab="myitems">📦 МОИ</div>
+                </div>
+                <div id="casesContent" class="inventory-content active"><div class="cases-grid" id="casesGrid"></div></div>
+                <div id="skinsContent" class="inventory-content"><div class="items-grid" id="shopItems"></div></div>
+                <div id="myitemsContent" class="inventory-content"><div class="items-grid" id="myItems"></div></div>
+            </div>
+        </div>
+
+        <!-- НАСТРОЙКИ -->
+        <div id="settingsSection" class="content-section">
+            <div class="card full-width">
+                <div class="top-panel"><div class="id-box">⚙️ НАСТРОЙКИ</div><div class="nick-box" onclick="resetSettings()">ПО УМОЛЧАНИЮ</div></div>
+                <div class="settings-group">
+                    <h3>🎮 ГРАФИКА И УПРАВЛЕНИЕ</h3>
+                    <div class="setting-item">
+                        <div class="setting-label">КАЧЕСТВО ГРАФИКИ</div>
+                        <select id="graphicsQuality" onchange="saveSettings()">
+                            <option value="low">НИЗКАЯ</option>
+                            <option value="medium" selected>СРЕДНЯЯ</option>
+                            <option value="high">ВЫСОКАЯ</option>
+                        </select>
+                    </div>
+                    <div class="setting-item">
+                        <div class="setting-label">ЧУВСТВИТЕЛЬНОСТЬ МЫШИ <span id="mouseSensVal">1.00</span></div>
+                        <input type="range" id="mouseSens" min="0.5" max="2.5" step="0.01" value="1.0" oninput="updateMouseSens()" onchange="saveSettings()">
+                    </div>
+                    <div class="control-row"><span class="control-desc">ДВИЖЕНИЕ:</span> W A S D</div>
+                    <div class="control-row"><span class="control-desc">СТРЕЛЬБА:</span> ЛКМ</div>
+                    <div class="control-row"><span class="control-desc">ПРИЦЕЛ:</span> ПКМ</div>
+                    <div class="control-row"><span class="control-desc">ОРУЖИЕ:</span> 1 2 3</div>
+                    <div class="control-row"><span class="control-desc">ПРЫЖОК:</span> ПРОБЕЛ</div>
+                    <div class="control-row"><span class="control-desc">ПЕРЕЗАРЯДКА:</span> R</div>
+                    <div class="control-row"><span class="control-desc">СПРИНТ:</span> SHIFT</div>
+                    <div class="control-row"><span class="control-desc">ПАУЗА:</span> ESC</div>
+                    <div class="control-row"><span class="control-desc">ТЕЛЕФОН:</span> ДЖОЙСТИК</div>
+                </div>
+                <div class="version-text" style="text-align:center; margin:10px 0;">Версия игры: 1.0.0</div>
+                <div class="admin-panel">
+                    <div class="admin-title">👑 АДМИН ПАНЕЛЬ</div>
+                    <input type="password" id="adminPass" placeholder="Пароль">
+                    <button class="admin-btn" onclick="unlockAdmin()">ВОЙТИ</button>
+                    <div id="adminControls" class="hidden">
+                        <div class="admin-title">📋 ЗАПРОСЫ</div>
+                        <div id="promoRequests"></div>
+                        <div class="admin-title">📊 СТАТИСТИКА</div>
+                        <div id="adminStats"></div>
+                    </div>
+                </div>
+                <div class="contact-email" style="margin-top:10px; text-align:center;">📧 Связаться: ARTEM-BS52@yandex.ru</div>
+            </div>
+        </div>
+
+        <!-- КЛАН -->
+        <div id="clanSection" class="content-section"><div class="card full-width"><div class="soon-card">🏰 КЛАНЫ ПОЯВЯТСЯ СКОРО</div></div></div>
+
+        <!-- ДРУЗЬЯ -->
+        <div id="friendsSection" class="content-section"><div class="card full-width"><div class="add-friend"><input type="text" id="friendIdInput" placeholder="ID друга"><button class="admin-btn" style="background:#0284c7;" onclick="addFriend()">➕</button></div><div id="friendsList"></div></div></div>
+
+        <!-- СТАТИСТИКА -->
+        <div id="statsSection" class="content-section"><div class="card full-width"><div class="soon-card">📊 СТАТИСТИКА ПОЯВИТСЯ СКОРО</div></div></div>
+
+        <!-- СООБЩЕНИЯ -->
+        <div id="messagesSection" class="content-section"><div class="card full-width"><div id="playerMessages"></div></div></div>
+
+        <!-- АДМИН (дубль) -->
+        <div id="adminSection" class="content-section"><div class="card full-width"><div class="admin-panel"><input type="password" id="adminPass2" placeholder="Пароль"><button class="admin-btn" onclick="unlockAdmin2()">ВОЙТИ</button><div id="adminControls2" class="hidden"></div></div></div></div>
+    </div>
+</div>
+
+<!-- Модальные окна -->
+<div id="nicknameModal" class="modal" style="display: none;"><div class="modal-content"><h2>✏️ НИК</h2><input type="text" id="newNickname" maxlength="20"><button class="modal-btn" onclick="saveNickname()">СОХРАНИТЬ</button><button class="modal-btn modal-close" onclick="closeNicknameModal()">ОТМЕНА</button></div></div>
+<div id="caseOpenModal" class="modal" style="display: none;"><div class="modal-content"><div id="caseAnimation" style="font-size:60px;animation:spin 1s linear infinite;">📦</div><h2 id="caseResult">Открываем...</h2><button class="modal-btn" onclick="closeCaseModal()">ГОТОВО</button></div></div>
+<div id="activatePromoModal" class="modal" style="display: none;"><div class="modal-content"><h2>🎫 АКТИВИРОВАТЬ</h2><input type="text" id="promoActivateInput"><button class="modal-btn" onclick="submitPromoActivation()">АКТИВИРОВАТЬ</button><button class="modal-btn modal-close" onclick="closePromoActivateModal()">ОТМЕНА</button><div id="promoActivateMessage"></div></div></div>
+<div id="codeRevealModal" class="modal" style="display: none;"><div class="modal-content"><h2>🔐 КОД</h2><div id="hiddenCodeDisplay" style="font-size:24px;margin:15px;"></div><button class="modal-btn" onclick="closeCodeRevealModal()">ЗАКРЫТЬ</button></div></div>
+
+<script>
+    // ==================== VK BRIDGE (Официальная интеграция) ====================
+    let vkUser = null;
+
+    function initVK() {
+        vkBridge.send('VKWebAppInit').then(() => {
+            console.log('VK Bridge инициализирован');
+            // Запрашиваем данные пользователя
+            return vkBridge.send('VKWebAppGetUserInfo');
+        }).then(data => {
+            vkUser = data;
+            // Обновляем ник и ID игрока
+            player.nick = vkUser.first_name + ' ' + (vkUser.last_name || '');
+            player.id = 'vk_' + vkUser.id;
+            document.getElementById('playerNick').innerHTML = player.nick + ' ✏️';
+            document.getElementById('playerId').innerText = player.id;
+        }).catch(e => {
+            console.warn('Не удалось получить данные VK, оставляем локальные:', e);
+        });
+    }
+    window.addEventListener('load', initVK);
+
+    // ==================== ИГРОК (локальные данные) ====================
+    let player = {
+        id: 'ID_' + Math.floor(Math.random() * 10000000),
+        nick: 'Игрок' + Math.floor(Math.random() * 10000),
+        coins: 5000,
+        skins: [],
+        friends: [],
+        activatedPromos: [],
+        level: 1,
+        rating: 0,
+        hours: 0
+    };
+    let promoRequests = JSON.parse(localStorage.getItem('promoRequests')) || [];
+    let playerMessages = JSON.parse(localStorage.getItem('playerMessages')) || [];
+    let settings = { graphics: 'medium', mouseSens: 1.0 };
+    let isAdmin = false;
+
+    const ADMIN_HASH = {'LAKI525267':true,'BARS1K525267':true,'WHITEHO3SE525267':true,'BEAR525267':true,'SEMA525267':true};
+    const shopItems = [
+        {id:'cat',name:'Котик',emoji:'🐱',price:100000},
+        {id:'bear',name:'Медведь',emoji:'🐻',price:100000},
+        {id:'rabbit',name:'Заяц',emoji:'🐇',price:100000},
+        {id:'turtle',name:'Черепаха',emoji:'🐢',price:1000},
+        {id:'car',name:'Машина',emoji:'🚗',price:1000},
+        {id:'dragon',name:'Дракон',emoji:'🐲',price:50000}
+    ];
+
+    function random(min,max){ return Math.floor(Math.random()*(max-min+1))+min; }
+    function generateId() { return 'ID '+random(10000000,99999999); }
+    function generateNick() {
+        const prefixes=['Pro','Noob','Legend','Hunter','Sniper','Ghost','King','Master'];
+        return prefixes[Math.floor(Math.random()*prefixes.length)]+random(1000,9999);
+    }
+
+    // Загрузка сохранений
+    (function init() {
+        let userId = localStorage.getItem('userId');
+        let userNick = localStorage.getItem('userNick');
+        if (!userId) { userId = generateId(); localStorage.setItem('userId',userId); }
+        if (!userNick) { userNick = generateNick(); localStorage.setItem('userNick',userNick); }
+        player.id = userId; player.nick = userNick;
+        player.level = parseInt(localStorage.getItem('userLevel')) || 1;
+        player.rating = parseInt(localStorage.getItem('userRating')) || 0;
+        player.hours = parseFloat(localStorage.getItem('userHours')) || 0;
+        player.coins = parseInt(localStorage.getItem('playerCoins')) || 5000;
+        player.skins = JSON.parse(localStorage.getItem('playerSkins')) || [];
+        player.friends = JSON.parse(localStorage.getItem('userFriends')) || [];
+        player.activatedPromos = JSON.parse(localStorage.getItem('userActivatedPromos')) || [];
+        let saved = localStorage.getItem('gameSettings');
+        if (saved) settings = JSON.parse(saved);
+
+        document.getElementById('playerId').innerText = player.id;
+        document.getElementById('playerNick').innerHTML = player.nick + ' ✏️';
+        document.getElementById('playerLevel').innerText = player.level;
+        document.getElementById('playerRating').innerText = player.rating;
+        document.getElementById('playerHours').innerText = player.hours.toFixed(2);
+        updateCoins();
+        renderShop();
+        renderMyItems();
+        renderFriendsList();
+        updateMessages();
+        updateBadges();
+        loadSettingsUI();
+        renderCasesGrid();
+    })();
+
+    function saveAll() {
+        localStorage.setItem('playerCoins', player.coins);
+        localStorage.setItem('playerSkins', JSON.stringify(player.skins));
+        localStorage.setItem('playerMessages', JSON.stringify(playerMessages));
+        localStorage.setItem('promoRequests', JSON.stringify(promoRequests));
+        localStorage.setItem('userNick', player.nick);
+        localStorage.setItem('userFriends', JSON.stringify(player.friends));
+        localStorage.setItem('userActivatedPromos', JSON.stringify(player.activatedPromos));
+        localStorage.setItem('userLevel', player.level);
+        localStorage.setItem('userRating', player.rating);
+        localStorage.setItem('userHours', player.hours);
+        localStorage.setItem('gameSettings', JSON.stringify(settings));
+        updateCoins();
+        renderMyItems();
+        renderFriendsList();
+        updateMessages();
+        updateBadges();
+    }
+
+    function updateCoins() { document.getElementById('inventoryCoins').innerText = player.coins; }
+    function updateBadges() {
+        document.getElementById('messageBadge').innerText = playerMessages.length;
+        document.getElementById('adminNotification').innerText = promoRequests.length;
+    }
+
+    function loadSettingsUI() {
+        document.getElementById('graphicsQuality').value = settings.graphics;
+        document.getElementById('mouseSens').value = settings.mouseSens;
+        document.getElementById('mouseSensVal').innerText = settings.mouseSens.toFixed(2);
+    }
+    function updateMouseSens() {
+        let v = document.getElementById('mouseSens').value;
+        document.getElementById('mouseSensVal').innerText = parseFloat(v).toFixed(2);
+        settings.mouseSens = parseFloat(v);
+        saveAll();
+    }
+    function saveSettings() {
+        settings.graphics = document.getElementById('graphicsQuality').value;
+        saveAll();
+    }
+    function resetSettings() {
+        settings = { graphics: 'medium', mouseSens: 1.0 };
+        saveAll();
+        loadSettingsUI();
+        alert('Настройки сброшены');
+    }
+
+    function changeNickname() {
+        document.getElementById('newNickname').value = player.nick;
+        document.getElementById('nicknameModal').style.display = 'flex';
+    }
+    function closeNicknameModal() { document.getElementById('nicknameModal').style.display = 'none'; }
+    function saveNickname() {
+        let nn = document.getElementById('newNickname').value.trim();
+        if (nn && nn.length>=3 && nn.length<=20) {
+            player.nick = nn;
+            document.getElementById('playerNick').innerHTML = nn + ' ✏️';
+            saveAll();
+            closeNicknameModal();
+            alert('✅ Ник изменен!');
+        } else alert('❌ Ник от 3 до 20 символов');
+    }
+
+    function renderFriendsList() {
+        let container = document.getElementById('friendsList');
+        if (!container) return;
+        if (!player.friends.length) { container.innerHTML = '<div class="soon-card">Нет друзей</div>'; return; }
+        let html = '';
+        player.friends.forEach((f,i) => {
+            html += `<div class="friend-item"><div class="friend-avatar">${f.nick?f.nick[0]:'?'}</div><div class="friend-info"><div class="friend-name">${f.nick||'Игрок'}</div><div class="friend-id">${f.id}</div></div><div class="friend-remove" onclick="removeFriend(${i})">✖</div></div>`;
+        });
+        container.innerHTML = html;
+    }
+    function addFriend() {
+        let fid = document.getElementById('friendIdInput').value.trim();
+        if (!fid) { alert('Введите ID'); return; }
+        if (fid === player.id) { alert('Нельзя себя'); return; }
+        if (player.friends.some(f=>f.id===fid)) { alert('Уже есть'); return; }
+        player.friends.push({ id: fid, nick: 'Игрок'+fid.slice(-4) });
+        saveAll();
+        document.getElementById('friendIdInput').value = '';
+        alert('✅ Друг добавлен!');
+    }
+    function removeFriend(i) {
+        if (confirm('Удалить?')) { player.friends.splice(i,1); saveAll(); }
+    }
+
+    function renderShop() {
+        let container = document.getElementById('shopItems');
+        if (!container) return;
+        let html = '';
+        shopItems.forEach(i => {
+            let owned = player.skins.includes(i.id);
+            html += `<div class="item-card"><div class="item-emoji">${i.emoji}</div><div class="item-name">${i.name}</div><div class="item-price">${i.price}🪙</div>${owned ? '<div class="owned">КУПЛЕНО</div>' : `<button class="buy-btn" onclick="buyItem('${i.id}')">КУПИТЬ</button>`}</div>`;
+        });
+        container.innerHTML = html;
+    }
+    function buyItem(id) {
+        let item = shopItems.find(x=>x.id===id);
+        if (!item) return;
+        if (player.skins.includes(id)) { alert('Уже есть'); return; }
+        if (player.coins < item.price) { alert('Недостаточно монет'); return; }
+        player.coins -= item.price;
+        player.skins.push(id);
+        saveAll();
+        renderShop();
+        renderMyItems();
+        alert(`✅ Куплен ${item.name}`);
+    }
+    function renderMyItems() {
+        let container = document.getElementById('myItems');
+        if (!container) return;
+        let my = shopItems.filter(i => player.skins.includes(i.id));
+        if (!my.length) { container.innerHTML = '<p style="text-align:center;">Пусто</p>'; return; }
+        let html = '';
+        my.forEach(i => { html += `<div class="item-card"><div class="item-emoji">${i.emoji}</div><div class="item-name">${i.name}</div><div class="owned">В ИНВЕНТАРЕ</div></div>`; });
+        container.innerHTML = html;
+    }
+
+    function renderCasesGrid() {
+        let container = document.getElementById('casesGrid');
+        if (!container) return;
+        let cases = [
+            {name:'ОБЫЧНЫЙ',emoji:'📦',price:500,type:'common'},
+            {name:'РЕДКИЙ',emoji:'🎁',price:2000,type:'rare'},
+            {name:'ЛЕГЕНДАРНЫЙ',emoji:'👑',price:10000,type:'legendary'},
+            {name:'NEIMLIS',emoji:'💎',price:50000,type:'neimlis'}
+        ];
+        let html = '';
+        cases.forEach(c => {
+            html += `<div class="case-card" onclick="openCase('${c.type}')"><div class="case-emoji">${c.emoji}</div><div class="case-name">${c.name}</div><div class="case-price">${c.price}🪙</div></div>`;
+        });
+        container.innerHTML = html;
+    }
+    function openCase(type) {
+        let price=0, items=[];
+        if (type==='common') { price=500; items=['turtle','car']; }
+        else if (type==='rare') { price=2000; items=['cat','bear','rabbit']; }
+        else if (type==='legendary') { price=10000; items=['dragon']; }
+        else if (type==='neimlis') { price=50000; items=['cat','bear','rabbit','dragon']; }
+        if (player.coins < price) { alert('❌ Не хватает монет'); return; }
+        player.coins -= price;
+        saveAll();
+        let modal = document.getElementById('caseOpenModal');
+        modal.style.display = 'flex';
+        document.getElementById('caseAnimation').innerHTML = '📦';
+        document.getElementById('caseResult').innerHTML = 'Открываем...';
+        setTimeout(() => {
+            let r = items[Math.floor(Math.random()*items.length)];
+            let item = shopItems.find(x=>x.id===r);
+            if (!player.skins.includes(r)) player.skins.push(r);
+            saveAll();
+            document.getElementById('caseAnimation').innerHTML = item.emoji;
+            document.getElementById('caseResult').innerHTML = `🎉 ${item.name}!`;
+            renderShop();
+            renderMyItems();
+        }, 2000);
+    }
+    function closeCaseModal() { document.getElementById('caseOpenModal').style.display = 'none'; }
+
+    function requestPromoCode() {
+        promoRequests.push({ id:Date.now(), playerId:player.id, playerNick:player.nick, timestamp:new Date().toLocaleString() });
+        saveAll();
+        if (isAdmin) loadPromoRequests();
+        alert('✅ Запрос отправлен');
+    }
+    function unlockAdmin() {
+        let p = document.getElementById('adminPass').value.toUpperCase();
+        if (ADMIN_HASH[p]) {
+            isAdmin = true;
+            document.getElementById('adminControls').classList.remove('hidden');
+            loadPromoRequests();
+            updateAdminStats();
+            alert('✅ Админ панель разблокирована');
+        } else alert('❌ Неверный пароль');
+        document.getElementById('adminPass').value = '';
+    }
+    function unlockAdmin2() {
+        let p = document.getElementById('adminPass2').value.toUpperCase();
+        if (ADMIN_HASH[p]) {
+            isAdmin = true;
+            document.getElementById('adminControls2').innerHTML = '<div class="admin-title">📋 ЗАПРОСЫ</div><div id="promoRequests2"></div><div class="admin-title">📊 СТАТИСТИКА</div><div id="adminStats2"></div>';
+            document.getElementById('adminControls2').classList.remove('hidden');
+            loadPromoRequests2();
+            alert('✅ Админ панель разблокирована');
+        } else alert('❌ Неверный пароль');
+        document.getElementById('adminPass2').value = '';
+    }
+    function loadPromoRequests() {
+        let c = document.getElementById('promoRequests');
+        if (!c) return;
+        if (!promoRequests.length) { c.innerHTML = '<p>Нет запросов</p>'; return; }
+        let html = '';
+        promoRequests.forEach(r => {
+            html += `<div style="border:1px solid red; margin:5px; padding:5px;"><div>${r.playerNick}</div><div>${r.playerId}</div><div>${r.timestamp}</div><button class="admin-btn" onclick="approvePromo(${r.id})">✅ Одобрить</button><button class="admin-btn" onclick="declinePromo(${r.id})">❌ Отклонить</button></div>`;
+        });
+        c.innerHTML = html;
+    }
+    function loadPromoRequests2() {
+        let c = document.getElementById('promoRequests2');
+        if (!c) return;
+        if (!promoRequests.length) { c.innerHTML = '<p>Нет запросов</p>'; return; }
+        let html = '';
+        promoRequests.forEach(r => {
+            html += `<div style="border:1px solid red; margin:5px; padding:5px;"><div>${r.playerNick}</div><div>${r.playerId}</div><div>${r.timestamp}</div><button class="admin-btn" onclick="approvePromo(${r.id})">✅ Одобрить</button><button class="admin-btn" onclick="declinePromo(${r.id})">❌ Отклонить</button></div>`;
+        });
+        c.innerHTML = html;
+    }
+    function approvePromo(id) {
+        let req = promoRequests.find(r=>r.id===id);
+        if (!req) return;
+        let code = 'PROMO-'+Math.random().toString(36).substring(2,10).toUpperCase();
+        playerMessages.push({ id:Date.now(), from:'Система', title:'🎫 Промокод', content:'Нажмите кнопку', hasCode:true, code:code, timestamp:new Date().toLocaleString() });
+        promoRequests = promoRequests.filter(r=>r.id!==id);
+        saveAll();
+        if (isAdmin) { loadPromoRequests(); loadPromoRequests2(); updateAdminStats(); }
+        updateMessages();
+        alert(`✅ Промокод отправлен`);
+    }
+    function declinePromo(id) {
+        promoRequests = promoRequests.filter(r=>r.id!==id);
+        saveAll();
+        if (isAdmin) { loadPromoRequests(); loadPromoRequests2(); updateAdminStats(); }
+        alert('❌ Запрос отклонен');
+    }
+    function updateAdminStats() {
+        let c = document.getElementById('adminStats');
+        if (c) c.innerHTML = `<div>Запросов: ${promoRequests.length}</div><div>Игроков: ${localStorage.length}</div>`;
+    }
+
+    function updateMessages() {
+        let container = document.getElementById('playerMessages');
+        if (!container) return;
+        if (!playerMessages.length) { container.innerHTML = '<p>Нет сообщений</p>'; return; }
+        let html = '';
+        playerMessages.forEach((m,i) => {
+            html += `<div class="message-card"><div><strong>${m.from}</strong> ${m.timestamp}</div><div>${m.title}</div><div>${m.content}</div>`;
+            if (m.hasCode && !m.used) {
+                html += `<button class="admin-btn" style="background:#0284c7;" onclick="revealCode(${i})">🔐 ПОЛУЧИТЬ КОД</button>`;
+            }
+            html += `</div>`;
+        });
+        container.innerHTML = html;
+    }
+    function revealCode(index) {
+        let m = playerMessages[index];
+        if (m && m.hasCode && m.code) {
+            document.getElementById('hiddenCodeDisplay').innerText = m.code;
+            document.getElementById('codeRevealModal').style.display = 'flex';
+        }
+    }
+    function closeCodeRevealModal() { document.getElementById('codeRevealModal').style.display = 'none'; }
+
+    function openPromoActivateModal() {
+        document.getElementById('promoActivateInput').value = '';
+        document.getElementById('promoActivateMessage').innerText = '';
+        document.getElementById('activatePromoModal').style.display = 'flex';
+    }
+    function closePromoActivateModal() { document.getElementById('activatePromoModal').style.display = 'none'; }
+    function submitPromoActivation() {
+        let code = document.getElementById('promoActivateInput').value.trim().toUpperCase();
+        let found = playerMessages.find(m => m.hasCode && m.code === code && !m.used);
+        if (found) {
+            player.coins += 50000;
+            player.activatedPromos.push(code);
+            found.used = true;
+            found.content = '✅ Промокод активирован! +50000';
+            delete found.hasCode;
+            saveAll();
+            document.getElementById('promoActivateMessage').innerText = '✅ Активирован! +50000';
+            updateMessages();
+            setTimeout(()=>closePromoActivateModal(),1500);
+        } else {
+            document.getElementById('promoActivateMessage').innerText = '❌ Неверный код';
+        }
+    }
+
+    // Навигация по вкладкам
+    document.querySelectorAll('.menu-item-side').forEach(btn => {
+        btn.addEventListener('click', function() {
+            let section = this.getAttribute('data-section');
+            document.querySelectorAll('.content-section').forEach(s => s.classList.remove('active'));
+            document.getElementById(section+'Section').classList.add('active');
+            document.querySelectorAll('.menu-item-side').forEach(b => b.classList.remove('active'));
+            this.classList.add('active');
+        });
+    });
+    document.querySelectorAll('.inventory-tab').forEach(tab => {
+        tab.addEventListener('click', function() {
+            let tabName = this.getAttribute('data-invtab');
+            document.querySelectorAll('.inventory-tab').forEach(t => t.classList.remove('active'));
+            this.classList.add('active');
+            document.querySelectorAll('.inventory-content').forEach(c => c.classList.remove('active'));
+            document.getElementById(tabName+'Content').classList.add('active');
+        });
+    });
+</script>
+</body>
+</html>
